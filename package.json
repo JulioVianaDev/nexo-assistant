@@ -1,0 +1,54 @@
+{
+    "name": "@nexo/system",
+    "version": "1.0.0",
+    "private": true,
+    "workspaces": [
+        "apps/*",
+        "packages/*"
+    ],
+    "scripts": {
+        "build": "nx run-many -t build",
+        "build:packages": "nx run-many -t build --projects=@nexo/types",
+        "build:apps": "nx run-many -t build --projects=@nexo/backend,@nexo/frontend",
+        "build:backend": "nx run @nexo/backend:build",
+        "build:frontend": "nx run @nexo/frontend:build",
+        "build:types": "nx run @nexo/types:build",
+        "packages": "nx run-many -t dev --projects=@nexo/types --parallel=2",
+        "dev": "nx run-many -t dev --projects=@nexo/types,@nexo/backend,@nexo/frontend --parallel=5",
+        "dev:backend": "nx run @nexo/backend:dev",
+        "dev:frontend": "nx run @nexo/frontend:dev",
+        "start:prod": "nx run @nexo/backend:start:prod",
+        "lint": "nx run-many -t lint",
+        "test": "nx run-many -t test",
+        "db:run:main": "nx run @nexo/backend:db:run:main",
+        "db:run:tenant": "nx run @nexo/backend:db:run:tenant",
+        "db:generate:main": "nx run @nexo/backend:db:generate:main",
+        "db:generate:tenant:all": "nx run @nexo/backend:db:generate:tenant:all",
+        "seed": "nx run @nexo/backend:seed",
+        "build:affected": "nx affected -t build",
+        "lint:affected": "nx affected -t lint",
+        "test:affected": "nx affected -t test",
+        "graph": "nx graph"
+    },
+    "keywords": [],
+    "author": "",
+    "license": "ISC",
+    "overrides": {
+        "react": "^19.0.0",
+        "react-dom": "^19.0.0"
+    },
+    "devDependencies": {
+        "@nx/js": "^21.3.2",
+        "@types/react": "^19.0.0",
+        "@types/react-dom": "^19.0.0",
+        "nx": "^21.3.2",
+        "prettier": "^3.4.2"
+    },
+    "dependencies": {
+        "react": "^19.0.0",
+        "react-dom": "^19.0.0"
+    },
+    "optionalDependencies": {
+        "@swc/core-linux-x64-gnu": "^1.15.41"
+    }
+}

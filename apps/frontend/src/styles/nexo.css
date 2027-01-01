@@ -1,0 +1,86 @@
+/* Nexo Assist design tokens (nexo.pen). Scoped: outside `.nexo` the
+   base design system stays as it is. */
+.nexo {
+    --nx-paper: #ffffff;
+    --nx-desk: #f6f7f9;
+    --nx-canvas: #eef1f5;
+    --nx-ink: #1b2431;
+    --nx-ink-2: #3d4656;
+    --nx-ink-3: #5b6472;
+    --nx-rule: #e6e8ec;
+    --nx-cta: #0062c4;
+    --nx-brand: #0285f7;
+    --nx-brand-soft: #0285f712;
+    --nx-brand-text: #0069c7;
+    --nx-success: #00bd6c;
+    --nx-success-soft: #00bd6c14;
+    --nx-success-text: #00804a;
+    --nx-warning: #f5a500;
+    --nx-warning-soft: #f5a50018;
+    --nx-warning-text: #946300;
+    --nx-danger: #ee343b;
+    --nx-danger-soft: #ee343b12;
+    --nx-danger-text: #c4161d;
+    --nx-shadow-xs: 0 1px 2px #1b24310d;
+    --nx-shadow-card: 0 1px 2px #1b24310d, 0 8px 24px -8px #1b24311a;
+
+    /* shadcn components inside the scope follow the same palette */
+    --background: var(--nx-paper);
+    --foreground: var(--nx-ink);
+    --primary: var(--nx-cta);
+    --primary-foreground: #ffffff;
+    --accent: var(--nx-desk);
+    --accent-foreground: var(--nx-ink);
+    --muted: var(--nx-desk);
+    --muted-foreground: var(--nx-ink-3);
+    --border: var(--nx-rule);
+    --input: #1b24311f;
+    --ring: var(--nx-brand);
+    --destructive: var(--nx-danger-text);
+    --destructive-foreground: #ffffff;
+
+    color-scheme: light;
+    background: var(--nx-paper);
+    color: var(--nx-ink);
+    font-family: "Schibsted Grotesk", system-ui, sans-serif;
+}
+
+.nexo :is(h1, h2, h3, p, button, input, textarea, select) {
+    font-family: inherit;
+    letter-spacing: inherit;
+}
+
+@theme inline {
+    --color-nx-paper: var(--nx-paper);
+    --color-nx-desk: var(--nx-desk);
+    --color-nx-canvas: var(--nx-canvas);
+    --color-nx-ink: var(--nx-ink);
+    --color-nx-ink-2: var(--nx-ink-2);
+    --color-nx-ink-3: var(--nx-ink-3);
+    --color-nx-rule: var(--nx-rule);
+    --color-nx-cta: var(--nx-cta);
+    --color-nx-brand: var(--nx-brand);
+    --color-nx-brand-soft: var(--nx-brand-soft);
+    --color-nx-brand-text: var(--nx-brand-text);
+    --color-nx-success: var(--nx-success);
+    --color-nx-success-soft: var(--nx-success-soft);
+    --color-nx-success-text: var(--nx-success-text);
+    --color-nx-warning: var(--nx-warning);
+    --color-nx-warning-soft: var(--nx-warning-soft);
+    --color-nx-warning-text: var(--nx-warning-text);
+    --color-nx-danger: var(--nx-danger);
+    --color-nx-danger-soft: var(--nx-danger-soft);
+    --color-nx-danger-text: var(--nx-danger-text);
+}
+
+@utility nx-display {
+    font-family: "Newsreader", Georgia, serif !important;
+}
+
+@utility nx-shadow-xs {
+    box-shadow: var(--nx-shadow-xs);
+}
+
+@utility nx-shadow-card {
+    box-shadow: var(--nx-shadow-card);
+}

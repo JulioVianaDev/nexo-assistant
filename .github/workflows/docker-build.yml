@@ -1,0 +1,217 @@
+name: Build, Push & Deploy
+
+# On every push to main/master:
+#   1. typecheck and run the backend tests; a failure stops here
+#   2. build the API and site images (linux/arm64) and push them to GHCR
+#   3. SSH into the server and run its deploy command
+#      (docker pull latest + recreate both containers; the database is kept)
+#   4. post the result to Discord, with the deploy log attached
+# Pull requests only run the tests and validate the build.
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - 'apps/**'
+      - 'packages/**'
+      - 'package*.json'
+      - '.dockerignore'
+      - '.github/workflows/docker-build.yml'
+  pull_request:
+    branches: [main, master]
+    paths:
+      - 'apps/**'
+      - 'packages/**'
+      - 'package*.json'
+      - '.dockerignore'
+      - '.github/workflows/docker-build.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+  APP: nexus
+  APP_URL: https://nexus.juliovianadev.com
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.17.0
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build -w @nexo/types
+      - run: npm run typecheck:strict -w @nexo/backend
+      - run: npm test -w @nexo/backend
+
+  build-and-deploy:
+    needs: test
+    # Same architecture as the server, so nothing is emulated
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push api image
+        id: build_api
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/backend/Dockerfile
+          platforms: linux/arm64
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: |
+            ghcr.io/juliovianadev/nexus-api:latest
+            ghcr.io/juliovianadev/nexus-api:${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,mode=max,scope=api
+
+      - name: Build and push web image
+        id: build_web
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/frontend/Dockerfile
+          platforms: linux/arm64
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: |
+            ghcr.io/juliovianadev/nexus-web:latest
+            ghcr.io/juliovianadev/nexus-web:${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web
+
+      - name: Deploy to server
+        id: deploy
+        if: github.event_name != 'pull_request'
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_HOST_KEY: ${{ secrets.DEPLOY_HOST_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          missing=""
+          for name in DEPLOY_HOST DEPLOY_SSH_KEY DEPLOY_HOST_KEY; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          [ -n "$DEPLOY_PORT" ] || echo "::warning::DEPLOY_PORT is not set, using 22"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing repository secrets:$missing" | tee deploy.log
+            exit 1
+          fi
+          port="${DEPLOY_PORT:-22}"
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          if [ "$port" = "22" ]; then host_entry="$DEPLOY_HOST"; else host_entry="[$DEPLOY_HOST]:$port"; fi
+          echo "$host_entry $DEPLOY_HOST_KEY" > ~/.ssh/known_hosts
+
+          # The key is locked to a forced command on the server: it can only run "deploy <app> <user>".
+          # The short-lived workflow token goes over stdin so the server can pull the private image.
+          set +e
+          echo "$GH_TOKEN" | ssh -i ~/.ssh/deploy_key -p "$port" \
+            -o BatchMode=yes -o ConnectTimeout=20 -o StrictHostKeyChecking=yes \
+            "root@$DEPLOY_HOST" "deploy $APP $OWNER" 2>&1 | tee deploy.log
+          rc=${PIPESTATUS[1]}
+          set -e
+
+          for k in DIGEST CHANGED HEALTHY; do
+            v="$(grep -m1 "^$k=" deploy.log | cut -d= -f2- || true)"
+            echo "$(echo "$k" | tr 'A-Z' 'a-z')=${v:-unknown}" >> "$GITHUB_OUTPUT"
+          done
+          [ "$rc" = 0 ] || echo "::error::Deploy failed (code $rc): $(tail -n1 deploy.log)"
+          exit "$rc"
+
+      - name: Notify Discord
+        if: always() && github.event_name != 'pull_request'
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          JOB_STATUS: ${{ job.status }}
+          BUILD_OUTCOME: ${{ steps.build_api.outcome }} / ${{ steps.build_web.outcome }}
+          DEPLOY_OUTCOME: ${{ steps.deploy.outcome }}
+          DIGEST: ${{ steps.deploy.outputs.digest }}
+          CHANGED: ${{ steps.deploy.outputs.changed }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+          ACTOR: ${{ github.actor }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}
+        run: |
+          [ -n "$DISCORD_WEBHOOK_URL" ] || { echo "::warning::DISCORD_WEBHOOK_URL not set, skipping"; exit 0; }
+          if [ "$JOB_STATUS" = "success" ]; then
+            title="✅ $APP updated"; color=3066993
+            desc="New version is live at $APP_URL"
+          else
+            title="❌ $APP deploy failed"; color=15158332
+            desc="build: \`$BUILD_OUTCOME\` · deploy: \`$DEPLOY_OUTCOME\` — see the run logs"
+          fi
+          short_sha="${GITHUB_SHA::7}"
+          msg="$(printf '%s' "${COMMIT_MSG:-manual run}" | head -n1 | cut -c1-200)"
+          jq -n \
+            --arg title "$title" --arg desc "$desc" --argjson color "$color" \
+            --arg repo "$GITHUB_REPOSITORY" --arg branch "$GITHUB_REF_NAME" \
+            --arg commit "[\`$short_sha\`]($COMMIT_URL) $msg" --arg actor "$ACTOR" \
+            --arg image "ghcr.io/juliovianadev/nexus-{api,web}:latest" \
+            --arg digest "${DIGEST:-—}" --arg changed "${CHANGED:-—}" \
+            --arg run "$RUN_URL" --arg url "$APP_URL" \
+            '{username: "Nexo Assist CI", embeds: [{
+                title: $title, description: $desc, color: $color, url: $url,
+                fields: [
+                  {name: "Repository", value: $repo, inline: true},
+                  {name: "Branch", value: $branch, inline: true},
+                  {name: "Author", value: $actor, inline: true},
+                  {name: "Commit", value: $commit},
+                  {name: "Image", value: ("`" + $image + "`")},
+                  {name: "Digest", value: ("`" + ($digest | .[0:19]) + "`"), inline: true},
+                  {name: "Image changed", value: $changed, inline: true},
+                  {name: "Run", value: ("[logs](" + $run + ")"), inline: true}
+                ],
+                timestamp: (now | todate)
+              }]}' > discord.json
+          touch deploy.log
+          curl -fsS -F "payload_json=<discord.json" -F "files[0]=@deploy.log;filename=deploy.log" "$DISCORD_WEBHOOK_URL" > /dev/null
+
+  notify-test-failure:
+    needs: test
+    if: failure() && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Notify Discord
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          [ -n "$DISCORD_WEBHOOK_URL" ] || { echo "::warning::DISCORD_WEBHOOK_URL not set, skipping"; exit 0; }
+          jq -n --arg app "$APP" --arg run "$RUN_URL" \
+            '{username: "Nexo Assist CI", embeds: [{title: ("❌ " + $app + " tests failed"), description: ("Nothing was deployed. [logs](" + $run + ")"), color: 15158332}]}' \
+          | curl -fsS -H 'Content-Type: application/json' -d @- "$DISCORD_WEBHOOK_URL"

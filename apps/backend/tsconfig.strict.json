@@ -1,0 +1,19 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "strict": true,
+    "strictNullChecks": true,
+    "noImplicitAny": true,
+    "strictBindCallApply": true,
+    "strictPropertyInitialization": false,
+    "noFallthroughCasesInSwitch": true
+  },
+  "include": [
+    "src/modules/assist/**/*",
+    "src/modules/ticket/**/*",
+    "src/modules/help-center/**/*",
+    "src/modules/employee/**/*",
+    "src/modules/seed/services/service-desk-seed.service.ts"
+  ],
+  "exclude": ["node_modules", "dist"]
+}

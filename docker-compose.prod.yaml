@@ -1,0 +1,87 @@
+# Online demonstration, behind a reverse proxy that handles HTTPS.
+# No port is published: only the proxy reaches `web`, under the name "nexus".
+name: nexus
+
+services:
+    db:
+        image: postgres:15
+        container_name: nexus_db
+        environment:
+            POSTGRES_USER: ${POSTGRES_USER}
+            POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+            POSTGRES_DB: ${POSTGRES_DB}
+        volumes:
+            - postgres_data:/var/lib/postgresql/data
+        healthcheck:
+            test: ["CMD-SHELL", 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+            interval: 5s
+            timeout: 5s
+            retries: 10
+            start_period: 10s
+        restart: unless-stopped
+
+    redis:
+        image: redis:alpine
+        container_name: nexus_redis
+        volumes:
+            - redis_data:/data
+        healthcheck:
+            test: ["CMD", "redis-cli", "ping"]
+            interval: 30s
+            timeout: 5s
+            retries: 3
+        restart: unless-stopped
+
+    api:
+        image: ghcr.io/juliovianadev/nexus-api:latest
+        build:
+            context: .
+            dockerfile: apps/backend/Dockerfile
+        container_name: nexus_api
+        env_file: .env
+        environment:
+            NEST_PORT: 8080
+            TZ: America/Sao_Paulo
+            DB_HOST: db
+            DB_PORT: 5432
+            POSTGRES_HOST: db
+            POSTGRES_PORT: 5432
+            REDIS_HOST: redis
+            REDIS_PORT: 6379
+        depends_on:
+            db:
+                condition: service_healthy
+            redis:
+                condition: service_healthy
+        healthcheck:
+            test: ["CMD", "nc", "-z", "127.0.0.1", "8080"]
+            interval: 5s
+            timeout: 3s
+            retries: 5
+            start_period: 120s
+        restart: unless-stopped
+
+    web:
+        image: ghcr.io/juliovianadev/nexus-web:latest
+        build:
+            context: .
+            dockerfile: apps/frontend/Dockerfile
+        container_name: nexus_web
+        depends_on:
+            api:
+                condition: service_healthy
+        networks:
+            default:
+            proxy:
+                aliases:
+                    - nexus
+        restart: unless-stopped
+
+networks:
+    proxy:
+        external: true
+        name: ${PROXY_NETWORK:?set the reverse proxy network in .env}
+
+volumes:
+    postgres_data:
+    redis_data:

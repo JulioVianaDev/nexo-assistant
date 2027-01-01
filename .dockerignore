@@ -1,0 +1,11 @@
+**/node_modules
+**/dist
+**/build
+**/*.tsbuildinfo
+.git
+.nx
+.env
+.env.*
+.claude
+.cursor
+docs
